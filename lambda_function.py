@@ -1,6 +1,7 @@
 import json
 import boto3
 import os
+from botocore.exceptions import ClientError
 from dateutil import parser
 
 s3 = boto3.client('s3')
@@ -40,7 +41,10 @@ def lambda_handler(event, context):
             findings.append("Public Access Block is DISABLED or partially disabled")
 
     except Exception as e:
-        print(f"PAB check error: {e}")
+        if isinstance(e, ClientError) and e.response["Error"]["Code"] == "NoSuchPublicAccessBlockConfiguration":
+            findings.append("Bucket-level Public Access Block configuration is missing")
+        else:
+            print(f"PAB check error: {e}")
    
 
     # ---- Check Bucket Policy Status ----
@@ -74,7 +78,7 @@ def lambda_handler(event, context):
     if findings:
         findings_text = "\n".join([f"- {f}" for f in findings])
         message = f"""Hello {actor_name},
-SECURITY ALERT: Public S3 Bucket Detected
+SECURITY ALERT: S3 Public Access Finding
 
 WHAT HAPPENED?
 A configuration change was made that may expose an S3 bucket to the public internet.
@@ -99,7 +103,7 @@ SECURITY FINDINGS
 
         sns.publish(
             TopicArn=SNS_TOPIC_ARN,
-            Subject="Security Alert: Public S3 Bucket Detected",
+            Subject="Security Alert: S3 Public Access Finding",
             Message=message
         )
         
